@@ -1,0 +1,27 @@
+#!/bin/bash
+set -eu
+umask 077
+cd /opt/wetype-linux
+source ./env.sh
+if [[ $EUID == 0 ]]; then echo '请以桌面用户身份运行。' >&2; exit 1; fi
+mkdir -p "$base" "$XDG_CONFIG_HOME/fcitx5" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME"
+exec 8>"$base/window.lock"
+flock -n 8 || { zenity --info --text="正在准备组件。"; exit 1; }
+for f in profile config; do
+ if [[ ! -e "$XDG_CONFIG_HOME/fcitx5/$f" ]]; then cp "defaults/$f" "$XDG_CONFIG_HOME/fcitx5/$f"; fi
+done
+if [[ ! -e "$XDG_CONFIG_HOME/fcitx5/wetypex.json" ]]; then echo '{}' > "$XDG_CONFIG_HOME/fcitx5/wetypex.json"; fi
+fail() {
+ zenity --error --no-markup --text="$1
+日志保存在 $XDG_STATE_HOME/setup.log"
+ exit 1
+}
+if ! "$WETYPE_SANDBOX" --unshare-net --unshare-pid --ro-bind /usr /usr --symlink usr/lib /lib --ro-bind /lib64 /lib64 /usr/bin/true 2>"$XDG_STATE_HOME/setup.log"; then
+ fail "沙箱启动失败。请检查 wetype-linux 专用 AppArmor 规则。"
+fi
+if [[ -f "$HOME/.local/share/wetype-linux/use-lab" ]]; then fcitx5-wetypex-setup --check >>"$XDG_STATE_HOME/setup.log" || fail "原有运行组件检查失败。"; exit 0; fi
+export WETYPE_TRIAL=offline
+/usr/bin/python3 prepare.py 8>&- || { rc=$?; if [[ $rc = 2 ]]; then exit 2; fi; fail "组件准备失败。请检查网络和可用空间后重试。"; }
+mkdir -p "$XDG_CONFIG_HOME/fcitx5/conf"
+cp --remove-destination defaults/classicui.conf "$XDG_CONFIG_HOME/fcitx5/conf/classicui.conf"
+/usr/bin/python3 mode.py

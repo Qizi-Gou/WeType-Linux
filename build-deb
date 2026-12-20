@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$(realpath "$0")")"
+export LAB="$PWD"
+REL="$LAB"
+SRC="$LAB/upstream"
+DEPS="$LAB/deps"
+BUILD="$REL/build"
+STAGE="$REL/stage"
+WORK="$REL/work"
+PREFIX="/opt/wetype-linux/prefix"
+mkdir -p "$BUILD" "$WORK/bin-wrap" "$DEPS" "$WORK/debs"
+if [[ ! -f "$DEPS/.ready" ]]; then
+  (cd "$WORK/debs"; xargs -a "$LAB/build-deps.txt" apt-get download)
+  for pkg in "$WORK"/debs/*.deb; do dpkg-deb -x "$pkg" "$DEPS"; done
+  touch "$DEPS/.ready"
+fi
+# Create isolated tool wrappers under work/bin-wrap/
+cat > "$WORK/bin-wrap/clang++" <<'EOF'
+#!/bin/sh
+DEPS="$LAB/deps"
+export LD_LIBRARY_PATH="$DEPS/usr/lib/x86_64-linux-gnu:$DEPS/usr/lib:$DEPS/usr/lib/llvm-18/lib:${LD_LIBRARY_PATH:-}"
+exec "$DEPS/usr/bin/clang++" \
+  -isystem "$DEPS/usr/include/c++/v1" \
+  -isystem "$DEPS/usr/include" \
+  -isystem "$DEPS/usr/include/x86_64-linux-gnu" \
+  -ffile-prefix-map="$LAB"=/build/wetype \
+  -L"$DEPS/usr/lib/llvm-18/lib" \
+  -L"$DEPS/usr/lib/x86_64-linux-gnu" \
+  -Wl,--disable-new-dtags,-rpath,'$ORIGIN:$ORIGIN/abi/lib' \
+  "$@"
+EOF
+chmod 0755 "$WORK/bin-wrap/clang++"
+
+cat > "$WORK/bin-wrap/rustc" <<'EOF'
+#!/bin/sh
+DEPS="$LAB/deps"
+export LD_LIBRARY_PATH="$DEPS/usr/lib/x86_64-linux-gnu:$DEPS/usr/lib:$DEPS/usr/lib/llvm-18/lib:${LD_LIBRARY_PATH:-}"
+if [ "${1:-}" = "--version" ]; then
+  exec "$DEPS/usr/bin/rustc" "$@"
+fi
+exec "$DEPS/usr/bin/rustc" --remap-path-prefix="$LAB"=/build/wetype "$@"
+EOF
+chmod 0755 "$WORK/bin-wrap/rustc"
+
+export PATH="$DEPS/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$DEPS/usr/lib/x86_64-linux-gnu:$DEPS/usr/lib:$DEPS/usr/lib/llvm-18/lib:${LD_LIBRARY_PATH:-}"
+export PKG_CONFIG_PATH="$DEPS/usr/lib/x86_64-linux-gnu/pkgconfig:$DEPS/usr/share/pkgconfig"
+
+cmake -S "$SRC" -B "$BUILD" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+  -DCMAKE_INSTALL_LIBDIR=lib \
+  -DFCITX_INSTALL_USE_FCITX_SYS_PATHS=OFF \
+  -DCMAKE_PREFIX_PATH="$DEPS/usr;$DEPS/usr/lib/x86_64-linux-gnu" \
+  -DCMAKE_INCLUDE_PATH="$DEPS/usr/include;$DEPS/usr/include/x86_64-linux-gnu" \
+  -DCMAKE_LIBRARY_PATH="$DEPS/usr/lib/x86_64-linux-gnu;$DEPS/usr/lib" \
+  -DPKG_CONFIG_EXECUTABLE="$DEPS/usr/bin/pkg-config" \
+  -DOPENSSL_ROOT_DIR="$DEPS/usr" \
+  -DOPENSSL_INCLUDE_DIR="$DEPS/usr/include" \
+  -DOPENSSL_SSL_LIBRARY="$DEPS/usr/lib/x86_64-linux-gnu/libssl.so" \
+  -DOPENSSL_CRYPTO_LIBRARY="$DEPS/usr/lib/x86_64-linux-gnu/libcrypto.so" \
+  -DWETYPE_QT_VERSION=5 \
+  -DWETYPE_LAYER_SHELL=OFF \
+  -DWETYPE_FLATPAK=OFF \
+  -DWETYPE_VOICE_PAD=OFF \
+  -DWETYPE_BUNDLED_CURL=ON \
+  -DWETYPE_BUNDLED_OPENSSL=OFF \
+  -DWETYPE_CLANGXX="$WORK/bin-wrap/clang++" \
+  -DWETYPE_RUSTC="$WORK/bin-wrap/rustc" \
+  -DCMAKE_C_FLAGS="-isystem $DEPS/usr/include -isystem $DEPS/usr/include/x86_64-linux-gnu -ffile-prefix-map=$LAB=/build/wetype" \
+  -DCMAKE_CXX_FLAGS="-isystem $DEPS/usr/include -isystem $DEPS/usr/include/x86_64-linux-gnu -ffile-prefix-map=$LAB=/build/wetype" \
+  -DCMAKE_EXE_LINKER_FLAGS="-L$DEPS/usr/lib/x86_64-linux-gnu -Wl,--disable-new-dtags" \
+  -DCMAKE_SHARED_LINKER_FLAGS="-L$DEPS/usr/lib/x86_64-linux-gnu -Wl,--disable-new-dtags" \
+  -DCMAKE_MODULE_LINKER_FLAGS="-L$DEPS/usr/lib/x86_64-linux-gnu -Wl,--disable-new-dtags" \
+  -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+  -DCMAKE_INSTALL_RPATH='$ORIGIN:$ORIGIN/abi/lib'
+
+cmake --build "$BUILD" -j "$(nproc)"
+rm -rf -- "$STAGE"
+DESTDIR="$STAGE" cmake --install "$BUILD"
+
+# Bundle private LLVM libc++ ABI libraries to match lab/prefix layout.
+ABI_DST="$STAGE$PREFIX/lib/fcitx5-wetypex/abi/lib"
+install -d -m 0755 "$ABI_DST"
+install -m 0644 "$DEPS/usr/lib/llvm-18/lib/libc++.so.1" "$ABI_DST/libc++.so.1"
+install -m 0644 "$DEPS/usr/lib/llvm-18/lib/libc++abi.so.1" "$ABI_DST/libc++abi.so.1"
+install -m 0644 "$DEPS/usr/lib/llvm-18/lib/libunwind.so.1" "$ABI_DST/libunwind.so.1"
+
+echo "Build and stage complete: $STAGE$PREFIX"
+patch --batch "$STAGE$PREFIX/bin/fcitx5-wetypex-syncd" < "$LAB/idle.patch"
+mkdir -p "$STAGE$PREFIX/share/fcitx5/themes"
+cp -a wetype-green "$STAGE$PREFIX/share/fcitx5/themes/"
+exec ./packaging/build-deb

@@ -1,0 +1,9 @@
+[Behavior]
+ActiveByDefault=True
+
+[Hotkey]
+AltTriggerKeys=
+TriggerKeys=
+
+[Hotkey/TriggerKeys]
+0=Control+space

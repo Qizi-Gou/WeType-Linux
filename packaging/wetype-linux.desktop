@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WeType Linux 1.0
+Name[zh_CN]=微信输入法桌面版 1.0（WeType Linux）
+Comment=Unofficial WeTypeX desktop input method
+Exec=/opt/wetype-linux/launch
+Icon=wetype-linux
+Categories=Utility;
+Terminal=false

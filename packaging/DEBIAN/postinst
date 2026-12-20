@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+case "$1" in
+ configure|triggered)
+    dir=/opt/wetype-linux/sandbox
+    install -d -m 0755 "$dir"
+    install -o root -g root -m 0755 /usr/bin/bwrap "$dir/bwrap.new"
+    mv -f "$dir/bwrap.new" "$dir/bwrap"
+    if [ -f /sys/module/apparmor/parameters/enabled ] && grep -q Y /sys/module/apparmor/parameters/enabled && [ -d /sys/kernel/security/apparmor ]; then
+        apparmor_parser -r -T /etc/apparmor.d/wetype-linux-bwrap
+    fi
+    ;;
+esac

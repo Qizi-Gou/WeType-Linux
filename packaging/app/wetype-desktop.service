@@ -1,0 +1,19 @@
+[Unit]
+Description=WeTypeX desktop input method (Fcitx 5)
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=dbus
+BusName=org.fcitx.Fcitx5
+ExecStart=/opt/wetype-linux/daemon
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+SuccessExitStatus=SIGTERM 143
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

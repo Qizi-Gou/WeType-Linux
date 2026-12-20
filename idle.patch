@@ -1,0 +1,78 @@
+--- a/scripts/fcitx5-wetypex-syncd.sh.in
++++ b/scripts/fcitx5-wetypex-syncd.sh.in
+@@ -579,6 +579,53 @@
+     except FileNotFoundError:
+         pass
+ 
++class SelectionWatch:
++    """Avoid launching the Qt readers for an unchanged X11 clipboard.
++
++    Keep no extra clipboard content. A new remote version always goes
++    through the original fresh-read and compare-before-write path.
++    """
++    def __init__(self):
++        self.display = None
++        self.dirty = True
++        self.deadline = 0
++        if once or os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("DISPLAY"):
++            return
++        try:
++            import gi
++            gi.require_version("Gdk", "3.0")
++            from gi.repository import Gdk
++            display = Gdk.Display.get_default()
++            if (display and display.supports_selection_notification() and
++                    display.request_selection_notification(Gdk.SELECTION_CLIPBOARD)):
++                self.display = display
++                self.owner_change = Gdk.EventType.OWNER_CHANGE
++        except Exception:
++            # Missing GI or XFixes: retain the unmodified polling path.
++            self.display = None
++
++    def needs_read(self, force):
++        if self.display is None:
++            return True
++        try:
++            self.display.sync()
++            while (event := self.display.get_event()) is not None:
++                if event.type == self.owner_change:
++                    self.dirty = True
++        except Exception:
++            self.display = None
++            return True
++        return force or self.dirty or time.monotonic() >= self.deadline
++
++    def acknowledge(self, item):
++        # A failed read or unacknowledged upload must retry next poll.
++        self.dirty = not (item and item[0] == last_local_kind and
++                          item[2] == last_local_digest)
++        if not self.dirty:
++            self.deadline = time.monotonic() + 30
++
++
++watch = None
+ while True:
+     helper_environment = os.environ.copy()
+     helper_environment["QT_IM_MODULE"] = "none"
+@@ -621,7 +668,11 @@
+             baseline_pending = True
+ 
+         local = None
+-        if clipboard_enabled:
++        if clipboard_enabled and watch is None:
++            watch = SelectionWatch()
++        read_now = clipboard_enabled and watch.needs_read(
++                baseline_pending or int(group.get("clipboard_version", 0)) > last_remote_version)
++        if read_now:
+             # Only a fresh read after the network request may authorize a
+             # receive. A previous empty selection can become new local data
+             # while fetching; a failed current read must not overwrite it.
+@@ -716,6 +767,8 @@
+             elif version > last_remote_version:
+                 # Do not retry malformed or unsupported messages forever.
+                 last_remote_version = version
++        if read_now:
++            watch.acknowledge(local)
+         atomic_json(runtime_path, {"group_id": last_group_id,
+                                    "core_sync_requested": core_sync_requested,
+                                    "core_sync_error": core_sync_error,

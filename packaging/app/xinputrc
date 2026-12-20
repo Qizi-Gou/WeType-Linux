@@ -1,0 +1,7 @@
+if [ -x /opt/wetype-linux/daemon ]; then
+    if [ "${IM_CONFIG_PHASE:-1}" = 1 ]; then run_im fcitx5; fi
+elif [ -r "$HOME/.local/share/wetype-linux/backup/xinputrc" ]; then
+    . "$HOME/.local/share/wetype-linux/backup/xinputrc"
+else
+    run_im default
+fi

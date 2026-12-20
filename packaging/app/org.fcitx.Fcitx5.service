@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.fcitx.Fcitx5
+Exec=/opt/wetype-linux/daemon
+SystemdService=wetype-desktop.service

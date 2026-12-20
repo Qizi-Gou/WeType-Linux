@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+cd /opt/wetype-linux
+source ./env.sh
+systemctl --user start wetype-desktop.service
+exec fcitx5-wetypex-settings "$@"

@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+root=$(mktemp -d ../pkg.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+app="$root/opt/wetype-linux"
+doc="$root/usr/share/doc/wetype-linux"
+mkdir -p "$app" "$doc" ../out
+cp -a ../stage/opt/wetype-linux/prefix "$app/"
+cp -a app/. "$app/"
+cp -a DEBIAN "$root/"
+install -Dm644 wetype-linux-bwrap "$root/etc/apparmor.d/wetype-linux-bwrap"
+install -Dm644 wetype-linux.desktop "$root/usr/share/applications/wetype-linux.desktop"
+install -Dm644 "$app/prefix/share/icons/hicolor/256x256/apps/fcitx5-wetypex.png" "$root/usr/share/icons/hicolor/256x256/apps/wetype-linux.png"
+cp "$app/prefix/share/licenses/fcitx5-wetypex/LICENSE" "$doc/copyright"
+cp ../deps/usr/share/doc/libc++1-18/copyright "$doc/llvm-copyright"
+cp README.md "$doc/"
+find "$root" -type d -exec chmod 755 {} +
+find "$root" -type f -exec chmod go-w {} +
+find "$root" -type f -perm /111 -exec chmod 755 {} +
+find "$root" -type f ! -perm /111 -exec chmod 644 {} +
+if grep -rlFa "$HOME/" "$root"; then echo 'local path present' >&2; exit 1; fi
+if find "$root" -type f \( -name '*.zip' -o -name '*.macho' -o -name '*.apk' -o -name '*.wav' -o -name identity.json -o -name '*.log' \) |grep .; then exit 1; fi
+echo "Installed-Size: $(du -sk "$root"|cut -f1)" >>"$root/DEBIAN/control"
+(cd "$root"; find . -type f ! -path './DEBIAN/*' -printf '%P\0' |sort -z|xargs -0 md5sum >DEBIAN/md5sums)
+dpkg-deb --root-owner-group -Zxz --build "$root" ../out/wetype-linux_1.0.0_amd64.deb

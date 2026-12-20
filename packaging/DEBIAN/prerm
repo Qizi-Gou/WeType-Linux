@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+if [ "$1" = remove ]; then
+    if [ -r /sys/kernel/security/apparmor/profiles ] && grep -q '^wetype-linux-bwrap ' /sys/kernel/security/apparmor/profiles; then
+        apparmor_parser -R /etc/apparmor.d/wetype-linux-bwrap
+    fi
+    rm -f /opt/wetype-linux/sandbox/bwrap /opt/wetype-linux/sandbox/bwrap.new
+    rmdir /opt/wetype-linux/sandbox 2>/dev/null || true
+fi

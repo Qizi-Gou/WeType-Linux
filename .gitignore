@@ -1,0 +1,10 @@
+/build/
+/stage/
+/work/
+/deps/
+/out/
+/pkg.*/
+*.deb
+*.log
+*.pyc
+__pycache__/
