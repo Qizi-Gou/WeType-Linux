@@ -1,0 +1,126 @@
+#!/usr/bin/python3
+import os
+import re
+import tempfile
+from pathlib import Path
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+
+root = Path(__file__).resolve().parent
+base = Path.home()/".local/share/wetype-linux"
+if root != Path("/opt/wetype-linux") or (base/"use-lab").exists():
+    base = Path.home()/"tools/wetype-lab/user"
+target = base/"config/fcitx5/wetype-local.tsv"
+examples = "\n".join(path.read_text(encoding="utf-8") for path in
+                     sorted((root/"dictionaries").glob("*.txt")))
+
+
+def normalize(text):
+    words = {}
+    for i, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.strip().split(maxsplit=1)
+        if len(fields) != 2 or not re.fullmatch("[a-zA-Z]{1,80}", fields[0]):
+            raise ValueError(f"第 {i} 行需要英文拼音或缩写，空格，再写词条")
+        code, term = fields[0].lower(), fields[1]
+        if len(term) > 80 or not term.isprintable():
+            raise ValueError(f"第 {i} 行词条超过 80 字或含不可见字符")
+        bucket = words.setdefault(code, [])
+        if term not in bucket:
+            if len(bucket) >= 3:
+                raise ValueError(f"第 {i} 行的 {code} 已有三个词条")
+            bucket.append(term)
+    result = "".join(f"{code}\t{term}\n" for code, terms in words.items() for term in terms)
+    if len(result.encode()) > 2*1024*1024:
+        raise ValueError("词表上限为 2 MiB")
+    return result
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        out.write(text.encode())
+    os.replace(out.name, path)
+
+
+class Editor(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="微信输入法 · 本地扩展词库")
+        self.set_default_size(590, 460)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=16)
+        self.add(box)
+        self.enabled = Gtk.CheckButton(label="启用本地扩展词库")
+        self.enabled.set_active(target.exists() or not target.with_suffix(".off").exists())
+        box.pack_start(self.enabled, False, False, 0)
+        box.pack_start(Gtk.Label(xalign=0, label="每行写「全拼或缩写 空格 词条」，如 dianyunpeizhun 点云配准。\n同一编码最多三个词。保存后重新输入生效，仅保存在本机。"), False, False, 0)
+        scroll = Gtk.ScrolledWindow()
+        view = Gtk.TextView(monospace=True, left_margin=10, top_margin=8)
+        scroll.add(view)
+        box.pack_start(scroll, True, True, 0)
+        self.buf = view.get_buffer()
+        self.old = target if target.exists() else target.with_suffix(".off")
+        self.original = self.old.read_text() if self.old.exists() else ""
+        self.buf.set_text(self.original)
+        bar = Gtk.Box(spacing=8)
+        box.pack_start(bar, False, False, 0)
+        for label, callback in [("导入文本", self.load), ("添加内置专业词表", lambda _: self.append(examples)),
+                                ("撤销上次保存", self.undo), ("保存", self.save)]:
+            button = Gtk.Button(label=label)
+            button.connect("clicked", callback)
+            bar.pack_start(button, True, True, 0)
+        self.status = Gtk.Label(xalign=0, wrap=True, label="导入会追加到编辑区，保存时自动去重。")
+        box.pack_start(self.status, False, False, 0)
+
+    def append(self, text):
+        self.buf.insert(self.buf.get_end_iter(), "\n"+text)
+        self.status.set_text("已追加，请检查后保存。")
+
+    def load(self, _):
+        dlg = Gtk.FileChooserDialog(title="选择 UTF-8 文本词表", transient_for=self,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons("取消", Gtk.ResponseType.CANCEL, "打开", Gtk.ResponseType.OK)
+        try:
+            if dlg.run() == Gtk.ResponseType.OK:
+                path = Path(dlg.get_filename())
+                if path.stat().st_size > 2*1024*1024:
+                    raise ValueError("文件超过 2 MiB")
+                self.append(normalize(path.read_text(encoding="utf-8-sig")))
+        except (ValueError, OSError) as e:
+            self.status.set_text(str(e))
+        finally:
+            dlg.destroy()
+
+    def undo(self, _):
+        backup = target.with_suffix(".bak")
+        if backup.exists():
+            self.buf.set_text(backup.read_text())
+            self.status.set_text("已载入上次保存前的词表，点击保存生效。")
+        else:
+            self.status.set_text("还没有备份。")
+
+    def save(self, _):
+        try:
+            text = normalize(self.buf.get_text(*self.buf.get_bounds(), True))
+            active = self.enabled.get_active()
+            dest = target if active else target.with_suffix(".off")
+            if self.original != text:
+                write(target.with_suffix(".bak"), self.original)
+            write(dest, text)
+            if dest != self.old:
+                self.old.unlink(missing_ok=True)
+            self.old, self.original = dest, text
+            self.buf.set_text(text)
+            self.status.set_text(f"已保存 {len(text.splitlines())} 条，" + ("已启用。" if active else "已停用。"))
+        except (ValueError, OSError) as e:
+            self.status.set_text(str(e))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    editor = Editor()
+    editor.connect("destroy", Gtk.main_quit)
+    editor.show_all()
+    Gtk.main()

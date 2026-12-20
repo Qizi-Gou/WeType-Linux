@@ -102,7 +102,7 @@ def main():
         restore()
         return
     if backup.exists():
-        rc = sp.run(['zenity','--question','--title=WeType Linux 1.0','--text=桌面输入法已启用。卸载前请先恢复原输入法。',
+        rc = sp.run(['zenity','--question','--title=WeType Linux 1.1','--text=桌面输入法已启用。卸载前请先恢复原输入法。',
                      '--ok-label=打开设置','--extra-button=恢复原输入法','--cancel-label=关闭'],capture_output=True)
         if rc.stdout.strip()=='恢复原输入法'.encode():
             restore()
@@ -114,7 +114,7 @@ def main():
     else:
         if os.getenv('XDG_SESSION_TYPE')!='x11':
             raise RuntimeError('请登录 GNOME Xorg 会话后启用')
-        if sp.call(['zenity','--question','--title=WeType Linux 1.0','--width=440',
+        if sp.call(['zenity','--question','--title=WeType Linux 1.1','--width=440',
                     '--text=将备份当前用户的输入法设置，启用 Fcitx5 和微信输入法设备同步服务。检测到开发版时沿用其本地词库和配对。再次打开可恢复。',
                     '--ok-label=启用桌面输入法','--cancel-label=取消','--default-cancel']):
             return

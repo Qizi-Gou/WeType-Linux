@@ -11,6 +11,7 @@ cp -a app/. "$app/"
 cp -a DEBIAN "$root/"
 install -Dm644 wetype-linux-bwrap "$root/etc/apparmor.d/wetype-linux-bwrap"
 install -Dm644 wetype-linux.desktop "$root/usr/share/applications/wetype-linux.desktop"
+install -Dm644 wetype-lexicon.desktop "$root/usr/share/applications/wetype-lexicon.desktop"
 install -Dm644 "$app/prefix/share/icons/hicolor/256x256/apps/fcitx5-wetypex.png" "$root/usr/share/icons/hicolor/256x256/apps/wetype-linux.png"
 cp "$app/prefix/share/licenses/fcitx5-wetypex/LICENSE" "$doc/copyright"
 cp ../deps/usr/share/doc/libc++1-18/copyright "$doc/llvm-copyright"
@@ -23,4 +24,4 @@ if grep -rlFa "$HOME/" "$root"; then echo 'local path present' >&2; exit 1; fi
 if find "$root" -type f \( -name '*.zip' -o -name '*.macho' -o -name '*.apk' -o -name '*.wav' -o -name identity.json -o -name '*.log' \) |grep .; then exit 1; fi
 echo "Installed-Size: $(du -sk "$root"|cut -f1)" >>"$root/DEBIAN/control"
 (cd "$root"; find . -type f ! -path './DEBIAN/*' -printf '%P\0' |sort -z|xargs -0 md5sum >DEBIAN/md5sums)
-dpkg-deb --root-owner-group -Zxz --build "$root" ../out/wetype-linux_1.0.0_amd64.deb
+dpkg-deb --root-owner-group -Zxz --build "$root" ../out/wetype-linux_1.1.0_amd64.deb

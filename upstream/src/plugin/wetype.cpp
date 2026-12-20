@@ -1,3 +1,4 @@
+#include <chrono>
 #include "../common/appearance.hpp"
 #include "../common/json.hpp"
 #include "../common/punctuation_override.hpp"
@@ -360,6 +361,7 @@ struct State : InputContextProperty {
   uint64_t initialPanelDeadline = 0;
   uint64_t initialPanelInputSeq = 0;
   uint64_t cloudPollUntil = 0, lastCloudPoll = 0;
+  std::vector<std::string> localWords;
   int candidatePage = 0, candidateCursor = 0;
   bool candidateGrid = false;
   int candidateGridStart = 0;
@@ -440,6 +442,7 @@ struct State : InputContextProperty {
   State(uint64_t n, InputContext &context) : id(n), ic(context.watch()) {}
 };
 static void clearDisplayState(State *state) {
+  state->localWords.clear();
   state->candidateGrid = false;
   state->candidateTotal = 0;
   state->candidateFetch = 0;
@@ -509,6 +512,16 @@ class Word : public CandidateWord {
 public:
   Word(WeType *e, std::string text, unsigned index, uint64_t revision)
       : CandidateWord(Text(text)), engine_(e), index_(index),
+        revision_(revision) {}
+  void select(InputContext *ic) const override;
+};
+class LocalWord : public CandidateWord {
+  WeType *engine_;
+  std::string term_;
+  uint64_t revision_;
+public:
+  LocalWord(WeType *engine, std::string display, std::string term, uint64_t revision)
+      : CandidateWord(Text(display)), engine_(engine), term_(std::move(term)),
         revision_(revision) {}
   void select(InputContext *ic) const override;
 };
@@ -4077,6 +4090,62 @@ class WeType : public InputMethodEngineV2 {
   }
 #endif
 
+  // Keep local entries separate from backend offsets, revisions and learning.
+  std::map<std::string, std::vector<std::string>> localDict_;
+  std::filesystem::file_time_type dictTime_{};
+  std::chrono::steady_clock::time_point nextDictCheck_{};
+  void lookupLocal(State *s, int count) {
+    s->localWords.clear();
+    if (!count || s->candidateGrid || s->english || s->vMode || s->editableBegin ||
+        s->vMenu != VMenu::None || s->preedit.empty() ||
+        *config_.input->mode != wetype_config::InputMode::Pinyin)
+      return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= nextDictCheck_) {
+      nextDictCheck_ = now + std::chrono::seconds(1);
+      const auto path = configPath().parent_path() / "wetype-local.tsv";
+      std::error_code ec;
+      const auto stamp = std::filesystem::last_write_time(path, ec);
+      if (ec) {
+        localDict_.clear();
+        dictTime_ = {};
+      } else if (stamp != dictTime_ && std::filesystem::is_regular_file(path, ec)) {
+        localDict_.clear();
+        dictTime_ = stamp;
+        if (std::filesystem::file_size(path, ec) <= 2 * 1024 * 1024) {
+          std::ifstream input(path);
+          std::string line;
+          while (std::getline(input, line)) {
+            auto pos = line.find('\t');
+            if (!pos || pos > 80 || line.size() > 400) continue;
+            auto code = line.substr(0, pos), term = line.substr(pos + 1);
+            if (code.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos ||
+                term.empty() || utf8::lengthValidated(term) == utf8::INVALID_LENGTH ||
+                utf8::lengthValidated(term) > 80 ||
+                std::any_of(term.begin(), term.end(), [](unsigned char c){return c < 32 || c == 127;}))
+              continue;
+            auto &bucket = localDict_[code];
+            if (bucket.size() < 3 && std::find(bucket.begin(), bucket.end(), term) == bucket.end())
+              bucket.push_back(term);
+          }
+        }
+      }
+    }
+    auto code = s->preedit;
+    std::erase(code, '\'');
+    auto it = localDict_.find(code);
+    if (it == localDict_.end()) return;
+    for (const auto &term : it->second) {
+      bool duplicate = false;
+      for (int i = 0; i < std::min(count, pageSize_); ++i) {
+        auto *v = json_object_array_get_idx(s->candidates.get(), i);
+        if (json_object_is_type(v, json_type_string) && term == json_object_get_string(v))
+          duplicate = true;
+      }
+      if (!duplicate) s->localWords.push_back(term);
+    }
+  }
+
   void updateCandidates(InputContext *ic, State *s) {
     auto *candidates = s->candidates.get();
     const int nativeCount = int(std::min(size_t(INT_MAX - std::size(kVTools)),
@@ -4086,8 +4155,9 @@ class WeType : public InputMethodEngineV2 {
     const int toolsStart = std::min(2, nativeCount);
     s->candidateGrid = s->candidateGrid && (nativeCount || tools) &&
                        canExpandCandidates(ic, s);
+    lookupLocal(s, nativeCount);
     const int loaded = s->candidateGrid ? candidateDisplayCount(s)
-                                        : std::min(50, nativeCount) + tools;
+                                        : std::min(50, nativeCount) + tools + int(s->localWords.size());
     if (s->candidateGrid) {
       s->candidateCursor = std::clamp(s->candidateCursor, 0, std::max(0, loaded - 1));
       s->candidatePage = s->candidateCursor / pageSize_;
@@ -4135,7 +4205,13 @@ class WeType : public InputMethodEngineV2 {
                                   s->revision, s->epoch, s->id);
           continue;
         }
-        const size_t i = slot < toolsStart ? slot : slot - tools;
+        if (slot > 0 && slot <= int(s->localWords.size())) {
+          display += candidatePreview(s->localWords[slot - 1], previewColumns);
+          list->append<LocalWord>(this, std::move(display), s->localWords[slot - 1], s->revision);
+          continue;
+        }
+        const size_t i = (slot < toolsStart ? slot : slot - tools) -
+                         (slot ? s->localWords.size() : 0);
         auto *v = json_object_array_get_idx(candidates, i);
         if (!json_object_is_type(v, json_type_string) || !json_object_get_string_len(v))
           continue;
@@ -4694,6 +4770,21 @@ public:
     if (enterVMode(ic, s, "v", false))
       openVTool(ic, action);
   }
+  void selectLocal(InputContext *ic, std::string term, uint64_t revision) {
+    auto *s = state(ic);
+    if (!s->active || !ic->hasFocus() || s->selectionPending ||
+        ic->capabilityFlags().test(CapabilityFlag::Password) ||
+        s->revision != revision || s->inputSeq > s->applied ||
+        std::find(s->localWords.begin(), s->localWords.end(), term) == s->localWords.end() ||
+        !send(ic, "reset"))
+      return;
+    s->preedit.clear();
+    s->cursor = 0;
+    clearDisplayState(s);
+    ic->inputPanel().setCandidateList(nullptr);
+    commitText(ic, term);
+    panel(ic, s);
+  }
   void select(InputContext *ic, unsigned index, int64_t revision = -1) {
     auto *s = state(ic);
     if (s->selectionPending || !s->active || !ic->hasFocus() ||
@@ -4731,6 +4822,10 @@ public:
         s->candidateCursor < 0)
       return false;
     int index = s->candidateCursor;
+    if (index > 0 && !s->localWords.empty()) {
+      if (index <= int(s->localWords.size())) return false;
+      index -= int(s->localWords.size());
+    }
     if (doubleVTools(s)) {
       const int start = int(std::min(size_t(2), candidateArraySize(candidates)));
       if (index >= start && index < start + vToolCount(s))
@@ -4794,7 +4889,8 @@ public:
     // before its candidates arrive. The backend resolves the queued index
     // after processing those letters.
     if (s->inputSeq > s->applied) {
-      if (doubleVTools(s) && currentKeyEvent_) {
+      if ((doubleVTools(s) || (!localDict_.empty() && (pageIndex > 0 || s->candidateCursor > 0))) &&
+          currentKeyEvent_) {
         const auto &event = *currentKeyEvent_;
         s->deferredKeys.push_back({event.rawKey(), event.isRelease(), event.time(),
                                   replayingForwarded_});
@@ -5999,6 +6095,9 @@ public:
     }
   }
 };
+void LocalWord::select(InputContext *ic) const {
+  engine_->selectLocal(ic, term_, revision_);
+}
 void Word::select(InputContext *ic) const {
   engine_->select(ic, index_, revision_);
 }

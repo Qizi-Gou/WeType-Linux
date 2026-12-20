@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=微信输入法 · 本地扩展词库
+Exec=/opt/wetype-linux/lexicon
+Icon=wetype-linux
+Categories=Settings;
+Terminal=false
