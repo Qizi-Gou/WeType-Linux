@@ -23,5 +23,7 @@ if [[ -f "$HOME/.local/share/wetype-linux/use-lab" ]]; then fcitx5-wetypex-setup
 export WETYPE_TRIAL=offline
 /usr/bin/python3 prepare.py 8>&- || { rc=$?; if [[ $rc = 2 ]]; then exit 2; fi; fail "组件准备失败。请检查网络和可用空间后重试。"; }
 mkdir -p "$XDG_CONFIG_HOME/fcitx5/conf"
-cp --remove-destination defaults/classicui.conf "$XDG_CONFIG_HOME/fcitx5/conf/classicui.conf"
+if [[ ! -e "$XDG_CONFIG_HOME/fcitx5/conf/classicui.conf" ]]; then
+  cp defaults/classicui.conf "$XDG_CONFIG_HOME/fcitx5/conf/"
+fi
 /usr/bin/python3 mode.py

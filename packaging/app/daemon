@@ -3,6 +3,15 @@ set -eu
 umask 077
 cd /opt/wetype-linux
 source ./env.sh
+mkdir -p "$XDG_DATA_HOME/fonts"
+font="$XDG_DATA_HOME/fonts/WeTypeJadeSpaced.ttf"
+if ! cmp -s WeTypeJadeSpaced.ttf "$font"; then
+  install -m 600 WeTypeJadeSpaced.ttf "$font"
+fi
+ui="$XDG_CONFIG_HOME/fcitx5/conf/classicui.conf"
+if cmp -s defaults/classicui-v1.1.conf "$ui"; then
+  cp defaults/classicui.conf "$ui"
+fi
 export XMODIFIERS=@im=fcitx GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx
 unset IBUS_ADDRESS DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE
 "$WETYPE_SANDBOX" --unshare-net --unshare-pid --ro-bind /usr /usr --symlink usr/lib /lib --ro-bind /lib64 /lib64 /usr/bin/true

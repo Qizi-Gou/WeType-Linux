@@ -8,6 +8,8 @@ doc="$root/usr/share/doc/wetype-linux"
 mkdir -p "$app" "$doc" ../out
 cp -a ../stage/opt/wetype-linux/prefix "$app/"
 cp -a app/. "$app/"
+mkdir -p "$app/prefix/share/fcitx5/themes"
+cp -a ../wetype-jade "$app/prefix/share/fcitx5/themes/"
 cp -a DEBIAN "$root/"
 install -Dm644 wetype-linux-bwrap "$root/etc/apparmor.d/wetype-linux-bwrap"
 install -Dm644 wetype-linux.desktop "$root/usr/share/applications/wetype-linux.desktop"
@@ -24,4 +26,4 @@ if grep -rlFa "$HOME/" "$root"; then echo 'local path present' >&2; exit 1; fi
 if find "$root" -type f \( -name '*.zip' -o -name '*.macho' -o -name '*.apk' -o -name '*.wav' -o -name identity.json -o -name '*.log' \) |grep .; then exit 1; fi
 echo "Installed-Size: $(du -sk "$root"|cut -f1)" >>"$root/DEBIAN/control"
 (cd "$root"; find . -type f ! -path './DEBIAN/*' -printf '%P\0' |sort -z|xargs -0 md5sum >DEBIAN/md5sums)
-dpkg-deb --root-owner-group -Zxz --build "$root" ../out/wetype-linux_1.1.0_amd64.deb
+dpkg-deb --root-owner-group -Zxz --build "$root" ../out/wetype-linux_1.2.0_amd64.deb

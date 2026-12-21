@@ -6,4 +6,5 @@ AltTriggerKeys=
 TriggerKeys=
 
 [Hotkey/TriggerKeys]
-0=Control+space
+0=Shift_L
+1=Shift_R

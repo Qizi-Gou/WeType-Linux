@@ -1,11 +1,11 @@
 Package: wetype-linux
-Version: 1.1.0
+Version: 1.2.0
 Section: utils
 Priority: optional
 Architecture: amd64
 Maintainer: WeType Linux Local Build <maintainer@localhost>
 Depends: systemd, dbus-user-session, im-config, gsettings-desktop-schemas, gnome-settings-daemon-common, fcitx5-frontend-gtk4, fcitx5-frontend-qt5, fcitx5-frontend-qt6, apparmor (>= 4.0), bubblewrap, ca-certificates, dbus-daemon, dbus-bin, fcitx5 (>= 5.1.7), fcitx5-modules, fcitx5-frontend-gtk3, libfcitx5-qt1, libimecore0, libimepinyin0, libqt5widgets5t64, libqt5network5t64, libqt5dbus5t64, libqt5svg5, libqt5webenginewidgets5, libssl3t64, libjson-c5, libc6 (>= 2.39), libstdc++6 (>= 14), libwayland-client0, python3, python3-gi, gir1.2-gtk-3.0, python3-pil, fontconfig, pipewire-bin | pulseaudio-utils, util-linux, zenity, libnotify-bin, fonts-noto-cjk | fonts-wqy-zenhei | fonts-wqy-microhei
-Recommends: python3-fonttools, pulseaudio-utils
+Recommends: fonts-noto-cjk-extra, python3-fonttools, pulseaudio-utils
 Suggests: opencc, ffmpeg
 Description: WeType Linux desktop input method for Ubuntu 24.04 GNOME X11
  Unofficial WeTypeX integration with Pinyin, voice and device sync.

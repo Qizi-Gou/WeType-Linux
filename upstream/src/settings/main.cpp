@@ -18,6 +18,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFontDatabase>
+#include <QPainter>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1004,8 +1006,60 @@ public:
     if (value) refresh();
   }
 };
+class CandidateSample : public QWidget {
+public:
+  QFont face;
+  int count = 5;
+  bool dots = false, dark = false;
+
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor("#e9f4ef"));
+    p.drawRoundedRect(rect(), 10, 10);
+    const QStringList words{"显示器", "小事情", "写上去", "先上去", "新市区",
+                            "小时候", "小社区", "小石桥", "下社区"};
+    QFont number("Noto Sans");
+    number.setPointSizeF(face.pointSizeF() * .76);
+    const QFontMetrics fm(face), nm(number);
+    const auto digit = [this](int i) {
+      return QString::number(i + 1) + (dots ? ". " : "");
+    };
+    const auto span = [&](int i) {
+      return 22 + nm.horizontalAdvance(digit(i)) + fm.horizontalAdvance(words[i]);
+    };
+    int total = 8;
+    for (int i = 0; i < count; ++i) total += span(i);
+    const int h = fm.height() + 18;
+    p.translate(width() / 2., height() / 2.);
+    const double scale = std::min(1., (width() - 24.) / total);
+    p.scale(scale, scale);
+    p.translate(-total / 2., -h / 2.);
+    p.setBrush(QColor(0, 55, 40, 15));
+    p.drawRoundedRect(0, 2, total, h, 9, 9);
+    p.setBrush(QColor(dark ? "#303235" : "#ffffff"));
+    p.drawRoundedRect(0, 0, total, h, 9, 9);
+    int x = 4;
+    for (int i = 0; i < count; ++i) {
+      if (!i) {
+        p.setBrush(QColor("#11ae80"));
+        p.drawRoundedRect(x, 4, span(i), h - 8, 6, 6);
+      }
+      const int baseline = (h + fm.ascent() - fm.descent()) / 2;
+      p.setFont(number);
+      p.setPen(QColor(!i ? "#ffffff" : dark ? "#b1b6bd" : "#858a90"));
+      p.drawText(x + 9, baseline - 1, digit(i));
+      p.setFont(face);
+      p.setPen(QColor(!i || dark ? "#ffffff" : "#343638"));
+      p.drawText(x + 13 + nm.horizontalAdvance(digit(i)), baseline, words[i]);
+      x += span(i);
+    }
+  }
+};
+
 static bool applyClassicTheme(int mode, std::optional<int> size,
-                              bool themeChanged, QLabel *status) {
+                              bool themeChanged, QLabel *status, QString font = {}) {
   QString path = configDir() + "/conf/classicui.conf";
   QString backup = configDir() + "/wetype-appearance-backup.json";
   QFile file(path);
@@ -1027,13 +1081,17 @@ static bool applyClassicTheme(int mode, std::optional<int> size,
   }
   std::map<std::string, std::string> values;
   if (themeChanged) {
-    values = {{"Theme", mode == 2 ? "wetypex-dark" : "wetypex-light"},
+    const bool jade = !QStandardPaths::locate(
+        QStandardPaths::GenericDataLocation, "fcitx5/themes/wetype-jade/theme.conf").isEmpty();
+    values = {{"Theme", mode == 2 ? "wetypex-dark" : jade ? "wetype-jade" : "wetypex-light"},
               {"DarkTheme", "wetypex-dark"},
               {"UseDarkTheme", mode == 0 ? "True" : "False"},
               {"UseAccentColor", "False"},
               {"PreferTextIcon", "False"}};
   }
-  if (size)
+  if (!font.isEmpty())
+    values["Font"] = font.toStdString();
+  else if (size)
     values["Font"] = wetype::candidateFontWithSize(
         wetype::classicUiValue(text.toStdString(), "Font").value_or(""), *size);
   text = QString::fromStdString(
@@ -1701,13 +1759,8 @@ int main(int argc, char **argv) {
   pages->addWidget(phrases.widget);
 
   auto visual = page("外观", false);
-  auto *preview =
-      new QLabel("<span style='background:#13b77a;color:white;padding:5px'>1 "
-                 "输入</span>　2 输入法　3 诗心　4 为新　5 唯心");
-  preview->setAlignment(Qt::AlignCenter);
-  preview->setFixedHeight(180);
-  preview->setStyleSheet(
-      "background:#ccefd3;border-radius:10px;font-size:18px;");
+  auto *preview = new CandidateSample;
+  preview->setFixedHeight(110);
   visual.body->addWidget(preview);
   auto *candidateSize = new QSlider(Qt::Horizontal);
   candidateSize->setRange(10, 18);
@@ -1724,16 +1777,70 @@ int main(int argc, char **argv) {
   candidateSize->setValue(fontSizeValid
                               ? qRound(std::clamp(fontSize, 10.0, 18.0))
                               : settings.value("candidate_size").toInt(13));
+  auto *fonts = new QComboBox;
+  fonts->setFixedWidth(188);
+  const auto families = QFontDatabase().families(QFontDatabase::SimplifiedChinese);
+  const auto currentFace = fontSizeValid
+      ? fontDescription.left(fontSizeMatch.capturedStart()).trimmed()
+      : QStringLiteral("Noto Sans CJK SC");
+  const QString prefix = currentFace.startsWith("WeType Jade ")
+      ? currentFace.section(',', 0, 0) + "," : QString();
+  auto addFace = [=](QString title, QString family, QString style = {}) {
+    if (!families.contains(family)) return;
+    const QString id = prefix + family + (style.isEmpty() ? "" : " " + style);
+    if (fonts->findData(id) >= 0) return;
+    fonts->addItem(title, id);
+    QFont sample(family);
+    if (!style.isEmpty()) sample.setStyleName(style);
+    fonts->setItemData(fonts->count() - 1, sample, Qt::FontRole);
+  };
+  addFace("思源黑体 · 常规", "Noto Sans CJK SC");
+  addFace("思源黑体 · 中等", "Noto Sans CJK SC", "Medium");
+  addFace("思源黑体 · 细体", "Noto Sans CJK SC", "Light");
+  addFace("思源宋体", "Noto Serif CJK SC");
+  addFace("文鼎楷体", "AR PL UKai CN");
+  for (const auto &family : families)
+    if (!family.contains(',') && !family.contains(QRegularExpression(" CJK (JP|KR|HK|TC)")))
+      addFace(family, family);
+  if (fonts->findData(currentFace) < 0) {
+    fonts->addItem("当前字体 · " + currentFace.section(',', -1), currentFace);
+    fonts->setItemData(fonts->count() - 1, QFont(currentFace.section(',', -1)), Qt::FontRole);
+  }
+  fonts->setCurrentIndex(fonts->findData(currentFace));
+  auto *applyFont = new QPushButton("应用字体");
+  applyFont->setObjectName("greenButton");
+  auto *controls = new QWidget;
+  auto *fontLayout = new QHBoxLayout(controls);
+  fontLayout->setContentsMargins(0, 0, 0, 0);
+  fontLayout->addWidget(fonts);
+  fontLayout->addWidget(applyFont);
+  visual.body->addWidget(rowsCard({row("候选字体", {}, controls, 52)}));
   auto *sliderBox = new QWidget;
   sliderBox->setFixedHeight(120);
   auto *sliderLayout = new QVBoxLayout(sliderBox);
   sliderLayout->setContentsMargins(15, 10, 15, 8);
-  sliderLayout->addWidget(new QLabel("候选字大小"));
+  auto *sizeTitle = new QHBoxLayout;
+  auto *sizeLabel = new QLabel(QString::number(candidateSize->value()) + " pt");
+  sizeLabel->setStyleSheet("color:#108965; font-weight:600;");
+  sizeTitle->addWidget(new QLabel("候选字大小"));
+  sizeTitle->addStretch();
+  sizeTitle->addWidget(sizeLabel);
+  sliderLayout->addLayout(sizeTitle);
+  QObject::connect(candidateSize, &QSlider::valueChanged, sizeLabel, [=](int n) {
+    sizeLabel->setText(QString::number(n) + " pt");
+  });
   sliderLayout->addWidget(candidateSize);
-  auto *ticks =
-      new QLabel("最小　　　　　　　　　　　 默认　　　　　　　　　　　最大");
-  ticks->setObjectName("rowSubtitle");
-  sliderLayout->addWidget(ticks);
+  auto *ticks = new QHBoxLayout;
+  ticks->setSpacing(0);
+  for (int n = candidateSize->minimum(); n <= candidateSize->maximum(); ++n) {
+    if (n != candidateSize->minimum()) ticks->addStretch();
+    auto *label = new QLabel(QString::number(n));
+    label->setObjectName("rowSubtitle");
+    label->setFixedWidth(16);
+    label->setAlignment(Qt::AlignCenter);
+    ticks->addWidget(label);
+  }
+  sliderLayout->addLayout(ticks);
   auto *sliderCard = card();
   auto *sliderCardLayout = new QVBoxLayout(sliderCard);
   sliderCardLayout->setContentsMargins(0, 0, 0, 0);
@@ -1773,20 +1880,16 @@ int main(int argc, char **argv) {
   visual.body->addWidget(rowsCard(
       {row("每页候选数", "默认 5 项，可设置为 3–9 项", pageSize, 64)}));
   auto updatePreview = [=] {
-    const QStringList words{"输入", "输入法", "诗心", "为新", "唯心",
-                            "维新", "威信", "微新", "惟心"};
-    QStringList candidates;
-    for (int i = 0; i < pageSize->value(); ++i) {
-      auto text = QString::number(i + 1) +
-                  (labelStyle->currentIndex() == 1 ? ". " : "") + words[i];
-      if (!i)
-        text = "<span style='background:#13b77a;color:white;padding:5px'>" +
-               text + "</span>";
-      candidates.append(text);
-    }
-    preview->setText(candidates.join(QStringLiteral("　")));
+    preview->face = fonts->currentData(Qt::FontRole).value<QFont>();
+    preview->face.setPointSize(candidateSize->value());
+    preview->count = pageSize->value();
+    preview->dots = labelStyle->currentIndex() == 1;
+    preview->dark = theme->currentIndex() == 2;
+    preview->update();
   };
-  preview->setWordWrap(true);
+  QObject::connect(fonts, qOverload<int>(&QComboBox::currentIndexChanged), preview, updatePreview);
+  QObject::connect(candidateSize, &QSlider::valueChanged, preview, updatePreview);
+  QObject::connect(theme, qOverload<int>(&QComboBox::currentIndexChanged), preview, updatePreview);
   updatePreview();
   QObject::connect(pageSize, qOverload<int>(&QSpinBox::valueChanged),
                    [=](int value) {
@@ -1803,6 +1906,15 @@ int main(int argc, char **argv) {
   auto *appearanceStatus = new QLabel;
   appearanceStatus->setObjectName("rowSubtitle");
   visual.body->addWidget(appearanceStatus);
+  QObject::connect(applyFont, &QPushButton::clicked, [=] {
+    const QString font = fonts->currentData().toString() + " " +
+                         QString::number(candidateSize->value());
+    if (applyClassicTheme(theme->currentIndex(), std::nullopt, false,
+                          appearanceStatus, font))
+      applyFont->setText("已应用");
+  });
+  QObject::connect(fonts, qOverload<int>(&QComboBox::currentIndexChanged),
+                   [=] { applyFont->setText("应用字体"); });
   auto appliedSize = std::make_shared<int>(candidateSize->value());
   auto applySize = [=] {
     if (candidateSize->value() == *appliedSize)
@@ -1835,7 +1947,7 @@ int main(int argc, char **argv) {
                    wetype::settingBool(settings.value("ctrl_switch"), false),
                    {"ctrl"}, {}, true, "ctrl_switch")}));
   auto *defaultShortcut =
-      new QLabel("系统默认支持“ctrl + 空格”切换中英文  修改");
+      new QLabel("以上选项控制输入法内部切换。系统输入法切换键由 Fcitx 5 管理。");
   defaultShortcut->setObjectName("rowSubtitle");
   shortcuts.body->addWidget(defaultShortcut);
   QStringList vModeTriggers;
