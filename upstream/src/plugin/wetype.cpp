@@ -2095,7 +2095,7 @@ class WeType : public InputMethodEngineV2 {
     loadKeys(shortcuts->secondCandidateKeys, "second_candidate_keys");
     loadKeys(shortcuts->thirdCandidateKeys, "third_candidate_keys");
     config_.update.mutableValue()->autoUpdate.setValue(
-        boolSetting("auto_update", true));
+        boolSetting("linux_monthly_updates", true));
     for (const char *key : {"page_size", "vertical", "preedit_position",
                             "candidate_label_style", "candidate_size",
                             "theme_mode", "chinese_punctuation",
@@ -2252,7 +2252,7 @@ class WeType : public InputMethodEngineV2 {
     saveKeys("next_page_keys", shortcuts.nextPageKeys);
     saveKeys("second_candidate_keys", shortcuts.secondCandidateKeys);
     saveKeys("third_candidate_keys", shortcuts.thirdCandidateKeys);
-    wire::put(json.get(), "auto_update", bool(*config_.update->autoUpdate));
+    wire::put(json.get(), "linux_monthly_updates", bool(*config_.update->autoUpdate));
     storeSettings(json.get());
     reloadSettings();
   }
@@ -4487,7 +4487,7 @@ public:
             primeVoice();
           pollVModeWindow();
           if (*config_.update->autoUpdate &&
-              time >= updateTick_ + 3600000000ULL) {
+              (!updateTick_ || time >= updateTick_ + 3600000000ULL)) {
             updateTick_ = time;
             startProcess({WETYPE_UPDATE});
           }

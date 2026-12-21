@@ -2,21 +2,25 @@
 
 适用于 **Ubuntu 24.04 · amd64 · GNOME Xorg** 的非官方桌面输入法，基于 [WeTypeX](https://github.com/MarshuMax/fcitx5-wetypex) 和 Fcitx 5。与腾讯没有隶属、授权或背书关系。
 
-[下载 v1.2.0 安装包](https://github.com/Qizi-Gou/WeType-Linux/releases/download/v1.2.0/wetype-linux_1.2.0_amd64.deb) · [所有版本与校验文件](https://github.com/Qizi-Gou/WeType-Linux/releases)
+[下载 v1.3.0 安装包](https://github.com/Qizi-Gou/WeType-Linux/releases/download/v1.3.0/wetype-linux_1.3.0_amd64.deb) · [所有版本与校验文件](https://github.com/Qizi-Gou/WeType-Linux/releases)
 
 ## 安装与使用
 
 在下载目录打开终端，运行以下命令。
 
 ```bash
-sudo apt install ./wetype-linux_1.2.0_amd64.deb
+sudo apt install ./wetype-linux_1.3.0_amd64.deb
 ```
 
-1. 登录 Xorg 桌面，打开「微信输入法桌面版 1.2」，选择「启用桌面输入法」。首次使用需阅读并同意官方许可，联网下载约 662 MB 原版组件和约 103 MB 离线语音模型。
+1. 登录 Xorg 桌面，打开「微信输入法桌面版 1.3」，选择「启用桌面输入法」。首次使用需阅读并同意官方许可，联网下载约 662 MB 原版组件和约 103 MB 离线语音模型。
 2. 保存工作，注销并重新登录。新安装默认单按 **Shift** 切换输入法，输入 `nihao`，在绿色候选框中按空格选中「你好」。
 3. 再次打开应用进入设置。可选择语音输入方式，或与手机微信输入法配对后开启双向文字剪贴板同步。输入法会学习个人选词。
 
 安装时会为专用 bubblewrap 添加 AppArmor 规则。启用桌面输入法时会备份当前用户的输入法设置。在线语音会将录音发送至服务方，剪贴板同步会传输复制的文字，请按需开启。安装包不包含官方运行组件、个人词库或配对数据。
+
+## 版本提醒
+
+自 1.3.0 起，在「升级和反馈」中可按自然月检查本仓库的正式版、手动检查或关闭提醒。下载需用户确认，包校验通过后交由系统安装器处理。详见[更新说明](packaging/README.md#每月更新提醒)。
 
 ## 候选条与字体
 

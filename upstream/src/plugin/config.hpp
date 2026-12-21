@@ -245,7 +245,7 @@ FCITX_CONFIGURATION(
 
 FCITX_CONFIGURATION(UpdateConfig,
                     Option<bool> autoUpdate{this, "AutoUpdate",
-                                            "有新版本时自动更新", true};)
+                                            "每月检查 Linux 正式版更新", true};)
 
 FCITX_CONFIGURATION(
     WeTypeConfig, Option<InputConfig> input{this, "Input", "输入"};

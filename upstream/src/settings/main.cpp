@@ -2218,7 +2218,7 @@ int main(int argc, char **argv) {
   aboutName->setAlignment(Qt::AlignCenter);
   aboutName->setStyleSheet("font-size:22px;background:transparent;");
   about.body->addWidget(aboutName);
-  auto *version = new QLabel(QStringLiteral(WETYPE_VERSION));
+  auto *version = new QLabel("WeType Linux 1.3.0");
   version->setObjectName("rowSubtitle");
   version->setAlignment(Qt::AlignCenter);
   about.body->addWidget(version);
@@ -2227,11 +2227,11 @@ int main(int argc, char **argv) {
   feedback->setStyleSheet("border:0;background:transparent;");
   QObject::connect(feedback, &QToolButton::clicked, [] {
     QDesktopServices::openUrl(
-        QUrl("https://github.com/panxuc/fcitx5-wetypex/issues"));
+        QUrl("https://github.com/Qizi-Gou/WeType-Linux/issues"));
   });
   auto *checkUpdates = new QPushButton("检查更新");
   checkUpdates->setObjectName("checkAdapterUpdates");
-  auto *viewRelease = new QPushButton("查看下载");
+  auto *viewRelease = new QPushButton("查看并更新");
   viewRelease->hide();
   auto *updateStatus = new QLabel;
   updateStatus->setObjectName("rowSubtitle");
@@ -2244,7 +2244,7 @@ int main(int argc, char **argv) {
       return;
     checkUpdates->setEnabled(false);
     viewRelease->hide();
-    updateStatus->setText("正在检查适配层更新…");
+    updateStatus->setText("正在检查 GitHub 正式版…");
     updateStatus->show();
     updateProcess->start(qEnvironmentVariable("WETYPE_UPDATE_LAUNCHER", WETYPE_UPDATE),
                          {"--check-only"});
@@ -2256,38 +2256,25 @@ int main(int argc, char **argv) {
     const auto latest = result.value("version").toString();
     if (code || state == "error" || state.isEmpty()) {
       updateStatus->setText("无法检查更新，请稍后重试。");
-    } else if (state == "managed") {
-      updateStatus->setText("此安装由发行渠道管理，请在包管理器中检查更新。");
     } else if (state == "current") {
       updateStatus->setText("当前已是最新版本。");
-    } else if (state == "available" && result.value("source").toString() == "apt") {
-      const auto package = result.value("package").toString();
-      updateStatus->setText("APT 有可用更新 " + latest +
-                            "。使用 sudo apt install --only-upgrade " + package + " 更新。");
-    } else if (state == "available" && result.value("source").toString() == "github") {
-      static const QRegularExpression releaseVersion(R"(^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$)");
-      if (!releaseVersion.match(latest).hasMatch()) {
-        updateStatus->setText("无法识别更新版本，请稍后重试。");
-        return;
-      }
-      updateStatus->setText("可更新到 " + latest + "。");
-      viewRelease->setProperty("releaseVersion", latest);
+    } else if (state == "available" &&
+               QRegularExpression(R"(^[0-9]+\.[0-9]+\.[0-9]+$)").match(latest).hasMatch()) {
+      updateStatus->setText("发现 WeType Linux " + latest + "，确认后才会下载。");
       viewRelease->show();
     } else {
       updateStatus->setText("无法识别更新结果，请稍后重试。");
     }
   });
-  QObject::connect(viewRelease, &QPushButton::clicked, [=] {
-    const auto latest = viewRelease->property("releaseVersion").toString();
-    QDesktopServices::openUrl(
-        QUrl("https://github.com/panxuc/fcitx5-wetypex/releases/tag/v" + latest));
+  QObject::connect(viewRelease, &QPushButton::clicked, [] {
+    QProcess::startDetached(qEnvironmentVariable("WETYPE_UPDATE_LAUNCHER", WETYPE_UPDATE),
+                            QStringList{"--show"});
   });
   about.body->addWidget(rowsCard(
-      {row("有新版本时自动更新", {},
-           toggle(wetype::settingBool(settings.value("auto_update"), true),
-                  true, "auto_update"),
-           48),
-       row("适配层更新", {}, checkUpdates, 48),
+      {row("每月检查更新", "仅提醒正式版，不自动下载安装",
+           toggle(wetype::settingBool(settings.value("linux_monthly_updates"), true),
+                  true, "linux_monthly_updates"), 62),
+       row("微信输入法 Linux 版", {}, checkUpdates, 48),
        row("我要反馈", {}, feedback, 48)}));
   about.body->addWidget(updateStatus);
   about.body->addWidget(viewRelease, 0, Qt::AlignRight);
